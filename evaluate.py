@@ -49,11 +49,10 @@ def main():
             env = PerturbedExploreEnvV8(
                 gt, reach, start_xy,
                 sensor_range_cells=SENSOR_RANGE_CELLS,
-                cell_size=CELL_SIZE,
                 max_dist_m=args.max_dist,
                 max_steps=args.max_steps,
-                range_sigma_m=args.lidar_sigma_m,
-                drop_prob=args.lidar_drop,
+                lidar_sigma_m=args.lidar_sigma_m,
+                lidar_drop=args.lidar_drop,
                 seed=idx,
             )
         else:

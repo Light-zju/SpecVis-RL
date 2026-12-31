@@ -1,6 +1,10 @@
 import os
 import sys
 import unittest
+import csv
+import tempfile
+from unittest.mock import patch
+from PIL import Image
 import numpy as np
 import torch
 
@@ -9,6 +13,7 @@ sys.path.insert(0, REPO_ROOT)
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
 from demo import InvertPriorWrapper, load_specvis_rl, make_synthetic_floorplan
+import evaluate
 from specvis_net import SpecVisNet
 from specvis_planner_v9 import ConformalLocalCalibratorV9
 from unified_sim import CELL_SIZE, FREE, OCCUPIED, SENSOR_RANGE_CELLS, UNKNOWN, UnifiedExploreEnv
@@ -16,6 +21,23 @@ from frontier_rl_policy_v4 import run_specvis_rl_v4_episode
 
 
 class TestSpecVisRL(unittest.TestCase):
+    def test_noisy_png_evaluation(self):
+        gt, _, (x, y) = make_synthetic_floorplan()
+        gt[y, x] = 208
+        with tempfile.TemporaryDirectory() as folder:
+            Image.fromarray(gt).save(os.path.join(folder, "test.png"))
+            output = os.path.join(folder, "noisy.csv")
+            args = ["evaluate.py", "--maps-dir", folder, "--device", "cpu",
+                    "--lidar-sigma-m", "0.50", "--lidar-drop", "0.35",
+                    "--max-steps", "3", "--out-csv", output]
+            with patch.object(sys, "argv", args):
+                evaluate.main()
+            with open(output, newline="", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([row["map"] for row in rows], ["test.png"])
+            self.assertGreater(float(rows[0]["explored_rate"]), 0)
+            self.assertLessEqual(int(rows[0]["steps"]), 3)
+
     def test_specvisnet_shape_params_and_fusion(self):
         model = SpecVisNet().eval()
         n_params = sum(p.numel() for p in model.parameters())

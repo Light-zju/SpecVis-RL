@@ -3,6 +3,7 @@ import os
 import numpy as np
 from numba import njit
 from PIL import Image
+from scipy.integrate import trapezoid
 from scipy.ndimage import binary_dilation, label
 from skimage.measure import block_reduce
 
@@ -552,7 +553,7 @@ class UnifiedExploreEnv:
             if ds[-1] < ref:
                 ds = np.append(ds, ref)
                 rs = np.append(rs, np.interp(ref, [c[0] for c in self.curve], [c[1] for c in self.curve]))
-        return float(np.trapz(rs, ds) / ref)
+        return float(trapezoid(rs, ds) / ref)
 
     def summary(self, done: bool, reason: str, timing_dict=None):
         n = max(1, self.steps)

@@ -7,31 +7,33 @@
 <a href="#checkpoints-and-licence">Licence</a>
 </p>
 
-We release **SpecVis-RL**, a closed-loop autonomous 2D exploration framework uniting single-pass fast Fourier visibility prediction, ground-truth-free conformal CUSUM shift gating, directional standoff-cover viewpoint compression, and Open-TSP regret-regularized frontier-graph reinforcement learning.
+**SpecVis-RL** plans where a robot should move next as it explores an unknown 2D floor plan. The [CPU demo](#installation) runs on a generated map with the two pretrained models included in this repository.
 
 ## Abstract
 
-Autonomous exploration across unknown indoor and multi-wing environments suffers from three recurring failures shared by classical geometric, map-prediction, and deep reinforcement learning planners: overlapping viewpoints around nearby doorways inflate travel distance, uncalibrated map priors degrade sharply under layout shift or sensing faults, and greedy urgency biases skip side rooms to trigger costly late backtracking. SpecVis-RL addresses these failures in a unified loop totalling **1.63M parameters** and **7.66 GFLOPs**, achieving the fastest CPU runtime among map-prior planners (**43.4 ms** neural inference, **7.8 ms** planning CPU, **27.5 ms** per full step). Across two unseen synthetic benchmarks, 100 disjoint HouseExpo residential plans, nine held-out KTH Campus buildings, and nine perturbation regimes under matched multi-domain training splits, SpecVis-RL attains the shortest mean travel distance and highest coverage efficiency on every benchmark (p<sub>adj</sub> ≤ 0.037 against all nine eligible baselines).
+In a building with long corridors and many side rooms, multiple frontiers can lead to the same view. Visiting each one adds distance, while postponing a side room can force a long return trip. SpecVis-RL predicts which unseen cells are likely to be free, merges viewpoints with overlapping visibility, and uses a graph policy to choose the next stop in a tentative tour. As new LiDAR scans reveal the map, the planner checks earlier predictions and can switch to geometric planning when those predictions become unreliable.
+
+Across 150 synthetic test layouts, 100 HouseExpo floor plans and 27 starts in nine held-out KTH Campus buildings, SpecVis-RL achieved the shortest mean travel distance and highest coverage efficiency among eligible methods on each benchmark. On KTH, it completed 13 of 27 runs. The best completion count was 16 of 27. [Table 1](#results) reports all three metrics.
 
 ## Method overview
 
-**Closed-loop pipeline.** At each decision step *t*, observable occupancy cues and 360° LiDAR observations are encoded into a six-channel tensor *c*<sub>*t*</sub> and a four-dimensional layout-density vector *z*<sub>*t*</sub>. **SpecVisNet** predicts raw free-space probabilities *p*<sub>*t*</sub> in one forward pass, online conformal CUSUM calibration yields *p̃*<sub>*t*</sub>, 36-ray standoff-cover pruning merges overlapping frontiers into compact viewpoints, and a tour-conditioned graph attention actor selects the next goal *g*<sub>*t*</sub>. After motion reveals ΔΩ<sub>*t*</sub>, cached *p*<sub>*t*</sub> is scored causally via Brier error *e*<sub>*t*</sub> to update the calibration state for step *t* + 1.
+**Closed-loop exploration.** At each decision, SpecVisNet takes a six-channel map and a four-dimensional layout vector. The planner calibrates the predicted free-space probabilities, selects candidate viewpoints and chooses a goal. After the robot moves, it scores its cached predictions on newly observed cells using the Brier score. This feedback updates the calibrator for the next decision.
 
 ![SpecVis-RL closed-loop autonomous exploration framework](assets/fig1-framework.png)
 
 *Fig. 1. Closed-loop architecture of SpecVis-RL at decision step t, illustrated on an unseen Synthetic-Test layout.*
 
-**Spectral-spatial visibility and online calibration.** **SpecVisNet** (1.45M parameters) runs a full-resolution doorway-gated bypass (`256² × 16`) in parallel with a four-scale encoder-decoder (`128² × 32 → 64² × 64 → 32² × 96 → 16² × 128`) modulated by 48-D observable layout-density FiLM. Dual-branch spectral-spatial blocks split channels 1:1 between local `3 × 3` convolutions and orthonormal 2D `rFFT`/`irFFT` spectral mixing, capturing corridor-wide symmetries without generative ensembles. Online, a conformal local-residual calibrator with a strict exchangeability deadband leaves clean predictions untouched, while a recoverable CUSUM shift gate (`0.40` shift / `0.70` bypass) and a two-pass morphological LiDAR speckle filter handle severe sensor dropout and prior inversion without ground-truth access.
+**Visibility prediction and calibration.** SpecVisNet combines local convolutions with Fourier mixing to capture long corridors while preserving narrow doorways through a full-resolution skip connection. A two-pass filter removes isolated LiDAR returns. A cumulative sum (CUSUM) of prediction errors controls when to reduce trust in the map prior and when to bypass it.
 
 ![SpecVisNet architecture and online conformal CUSUM calibration](assets/fig2-architecture-calib.png)
 
 *Fig. 2. (a) SpecVisNet dual-branch architecture with doorway-gated skip and FiLM conditioning. (b) Two-pass LiDAR speckle gate, local residual memory, empirical CDF calibration, and trust-slope recovery under shift.*
 
-**Viewpoint compression and tour-conditioned RL.** Standoff-cover optimization pulls candidate poses back into observed free space and greedily merges overlapping 36-ray visibility footprints (`K ≤ 18`). A lightweight edge-biased graph attention policy (`TourFrontierAttnPolicy`, 0.18M parameters) then combines the coarse Dijkstra distance matrix, Held-Karp/2-opt Open-TSP ordering, detour-regret regularization, and scale-aware wing-isolation couplings to clear side rooms in-pass rather than backtracking late.
+**Viewpoint selection and routing.** The planner casts 36 rays per candidate and retains up to 18 viewpoints in observed free space. A graph attention policy uses pairwise travel costs, an open tour and the estimated cost of deferring a visit to choose the next goal.
 
 ## Results
 
-All trainable map priors (`SpecVisNet`, Conditional WGAN, LaMa-Ensemble) and RL policies (`SpecVis-RL`, `MapExRL`, `GRATE`) are fine-tuned on the exact same multi-domain splits (Synthetic, HouseExpo, and KTH-Train), leaving all nine KTH Campus test buildings held out zero-shot for every RL planner. One locked configuration (`configs/locked_cfg.json`) is used across every table and figure.
+These are the paper's benchmark results. The released models use [the locked F1_T3 configuration](configs/locked_cfg.json). The nine KTH test buildings were held out during training. **Done** counts completed episodes, **Mean** is travel distance in metres, and **Eff.** measures coverage efficiency.
 
 **Table 1. Cross-dataset performance** across Synthetic-Test (N = 150), HouseExpo-Test (N = 100), and KTH Campus (N = 27). Bold marks the best eligible result per metric.
 
@@ -51,7 +53,7 @@ All trainable map priors (`SpecVisNet`, Conditional WGAN, LaMa-Ensemble) and RL 
 
 <sub>† Premature termination (SR &lt; 90% on Synthetic/HouseExpo; &lt; 40% on KTH), excluded from distance and efficiency ranking. On the untouched Synthetic-Holdout split (N = 150), SpecVis-RL likewise ranks first on mean distance and efficiency (p<sub>adj</sub> ≤ 0.037 against all nine eligible baselines across all four benchmarks).</sub>
 
-**Table 2. Compute complexity and latency** measured on an NVIDIA A100 GPU and 8-thread Intel Xeon 8358P CPU.
+**Table 2. Compute complexity and latency** on an NVIDIA A100 GPU and an Intel Xeon 8358P CPU with eight threads. GPU and CPU-8T report separate inference benchmarks. Step reports the full rollout step time. For CPU decision latency in Fig. 3a, add CPU-8T and Plan CPU (43.4 + 7.8 = 51.2 ms for SpecVis-RL).
 
 | Method | Params (M) | GFLOPs | VRAM (MB) | GPU (ms) | CPU-8T (ms) | Plan CPU (ms) | Step (ms) |
 |:--|--:|--:|--:|--:|--:|--:|--:|
@@ -85,19 +87,21 @@ All trainable map priors (`SpecVisNet`, Conditional WGAN, LaMa-Ensemble) and RL 
 
 ## Installation
 
-Use Python 3.10 or 3.11 in a fresh environment and run from the repository root:
+Use a fresh Python 3.11 environment. The demo runs on CPU without any dataset downloads. The first run may take longer while Numba compiles the planning kernels.
 
 ```bash
+git clone https://github.com/Light-zju/SpecVis-RL.git
+cd SpecVis-RL
 python -m pip install -r requirements.txt
 python demo.py
 python -m unittest discover -s tests -v
 ```
 
-`demo.py` constructs a multi-room indoor floor plan in memory, loads `weights/specvisnet.pt`, `weights/specvis_rl.pt`, and `configs/locked_cfg.json`, and completes a full CPU rollout. Passing `--invert-prior 1.0` exercises the online conformal CUSUM shift gate live. The unit tests verify `SpecVisNet` output shape, parameter count (`1,449,329`), batch-norm fusion equivalence, clean deadband vs. shift-triggered bypass in `ConformalLocalCalibratorV9`, and end-to-end CPU rollouts.
+The demo loads `weights/specvisnet.pt` and `weights/specvis_rl.pt`, then reports coverage, travel distance, revisit ratio and minimum trust. Run `python demo.py --invert-prior 1.0` to see how the planner reacts to deliberately inverted predictions. Use `--device cuda` with a CUDA-enabled PyTorch installation to run the predictor on GPU. The policy runs on CPU.
 
 ## Running on maps
 
-To run `SpecVis-RL` on a directory of CogniPlan-format PNG floor plans (optional LiDAR noise, beam dropout, and prior inversion):
+Place one or more grayscale PNG files in a directory. The [CogniPlan map loader](src/unified_sim.py) treats pixel values 50–80 and values above 150 as free space. Use 255 for free space, 0 for walls and a single pixel of value 208 for the robot's starting position. The simulator uses 0.4 m per pixel.
 
 ```bash
 python evaluate.py --maps-dir path/to/maps --device cuda --out-csv results.csv
@@ -108,13 +112,12 @@ python evaluate.py --maps-dir path/to/maps --invert-prior 1.0 --out-csv inverted
 For programmatic integration:
 
 ```python
-import json, torch
 from demo import load_specvis_rl
-from src.unified_sim import UnifiedExploreEnv, load_cogniplan_map
-from src.frontier_rl_policy_v4 import run_specvis_rl_v4_episode
+from unified_sim import UnifiedExploreEnv, load_cogniplan_map
+from frontier_rl_policy_v4 import run_specvis_rl_v4_episode
 
 predictor, policy, cfg = load_specvis_rl(
-    "configs/locked_cfg.json", "weights/specvisnet.pt", "weights/specvis_rl.pt", device="cuda"
+    "configs/locked_cfg.json", "weights/specvisnet.pt", "weights/specvis_rl.pt", device="cpu"
 )
 gt, reach, start_xy = load_cogniplan_map("path/to/map.png")
 env = UnifiedExploreEnv(gt, reach, start_xy, max_dist_m=900.0, max_steps=260)
@@ -131,11 +134,15 @@ All training, baseline fine-tuning, perception benchmarking, compute profiling, 
 - **Matched baseline fine-tuning**: `src/train_baselines_priors_v10.py`, `src/finetune_rl_baselines_v10.py`, `src/finetune_mapexrl_v10_fair.py`.
 - **Full locked evaluation & audit**: `src/run_locked_eval_final.py`, `src/check_prior_v10_fair.py`, `src/benchmark_compute_v9.py`, `src/audit_stats_fair.py`.
 
-Raw datasets and the three large external LaMa-Ensemble baseline checkpoints (~200 MB each) are omitted from this repository; prepare the public datasets under `data/` and update paths in `src/` scripts as needed to retrain from scratch.
+The research scripts depend on the original data layout and intermediate experiment files. For a standalone evaluation on your own maps, use `evaluate.py` above.
+
+- **Data.** The builders expect CogniPlan maps under `repos/CogniPlan/dataset/`, KTH XML and HouseExpo source files under `data/kth_train_raw/` and the KTH test maps under `repos/MapEx/kth_test_maps/`. Check the path constants in each builder before training.
+- **External baselines.** Native CogniPlan and LaMa evaluations require the respective upstream code and dependencies. The raw datasets, external repositories and three LaMa ensemble checkpoints (about 200 MB each) are excluded. The two SpecVis-RL models run independently of these files.
+- **Paper tables.** The locked evaluation script combines fresh runs with prior baseline outputs from `results_v10_fair/` and reads `results_final/val_final_lock.json`. These intermediate files and the warm-start training checkpoints are outside this release.
 
 ## Checkpoints and licence
 
-All primary model and baseline checkpoints shipped in `weights/`:
+The first two checkpoints are sufficient for the demo and PNG evaluation. The remaining three support baseline experiments. Only load checkpoints you trust.
 
 | File | Role | Size | SHA-256 |
 |:--|:--|--:|:--|

@@ -13,6 +13,7 @@ sys.path.insert(0, COGNIPLAN_DIR)
 os.chdir(COGNIPLAN_DIR)
 
 import numpy as np
+from scipy.integrate import trapezoid
 import ray
 import torch
 import yaml
@@ -114,7 +115,7 @@ def compute_auc(curve, ref=600.0):
         if ds[-1] < ref:
             ds = np.append(ds, ref)
             rs = np.append(rs, np.interp(ref, [c[0] for c in curve], [c[1] for c in curve]))
-    return float(np.trapz(rs, ds) / ref)
+    return float(trapezoid(rs, ds) / ref)
 
 
 def run_one(idx, map_path, policy_net, predictor, device_str, n_sample, auc_ref=600.0):

@@ -13,6 +13,7 @@ sys.path.insert(0, COGNIPLAN_DIR)
 os.chdir(COGNIPLAN_DIR)
 
 import numpy as np
+from scipy.integrate import trapezoid
 import torch
 import yaml
 
@@ -41,7 +42,7 @@ def compute_auc(curve, ref=1000.0):
         if ds[-1] < ref:
             ds = np.append(ds, ref)
             rs = np.append(rs, np.interp(ref, [c[0] for c in curve], [c[1] for c in curve]))
-    return float(np.trapz(rs, ds) / ref)
+    return float(trapezoid(rs, ds) / ref)
 
 
 def run_kth_native_one(idx, entry, net, pred, device_str, n_sample, max_steps=460, max_dist_m=1600.0, auc_ref=1000.0):
